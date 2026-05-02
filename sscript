@@ -1,0 +1,145 @@
+(async () => {
+  const numeros = new Set();
+  const vistos = new Set();
+
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+  function getContainer() {
+    return document.querySelector('.x1n2onr6.x1n2onr6.xupqr0c');
+  }
+
+  function ehAdminDoGrupo(item) {
+    return [...item.querySelectorAll('div, span')]
+      .some(el => ((el.innerText || el.textContent || '').trim().toLowerCase() === 'admin do grupo'));
+  }
+
+  function assinaturaItem(item) {
+    return (item.innerText || item.textContent || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 500);
+  }
+
+  function extrairTelefone(item) {
+    const candidatos = [
+      // telefone embaixo, coluna 1
+      item.querySelector('div[role="gridcell"][aria-colindex="1"] ._ajzr ._ao3e'),
+      item.querySelector('div[role="gridcell"][aria-colindex="1"] span._ao3e'),
+
+      // telefone em cima, coluna 2
+      item.querySelector('div[role="gridcell"][aria-colindex="2"] span[title^="+"]'),
+      item.querySelector('div[role="gridcell"][aria-colindex="2"] ._ao3e[title^="+"]'),
+      item.querySelector('div[role="gridcell"][aria-colindex="2"] span._ao3e'),
+
+      // fallback geral
+      item.querySelector('span[title^="+"]'),
+    ];
+
+    for (const el of candidatos) {
+      if (!el) continue;
+
+      const title = (el.getAttribute?.('title') || '').trim();
+      const text = (el.innerText || el.textContent || '').trim();
+
+      if (/^\+\d/.test(title)) return title;
+      if (/^\+\d/.test(text)) return text;
+    }
+
+    const bruto = (item.innerText || item.textContent || '').match(/\+\d[\d\s()-]{6,}/);
+    return bruto ? bruto[0].trim() : null;
+  }
+
+  function coletar() {
+    const itens = document.querySelectorAll('div[role="listitem"]');
+    let novosNumeros = 0;
+
+    itens.forEach(item => {
+      const assinatura = assinaturaItem(item);
+      if (assinatura) vistos.add(assinatura);
+
+      if (ehAdminDoGrupo(item)) return;
+
+      const telefone = extrairTelefone(item);
+
+      if (telefone && /^\+\d/.test(telefone) && !numeros.has(telefone)) {
+        numeros.add(telefone);
+        novosNumeros++;
+        console.log('Número encontrado:', telefone);
+      }
+    });
+
+    return novosNumeros;
+  }
+
+  const container = getContainer();
+
+  if (!container) {
+    console.log('Container não encontrado');
+    return;
+  }
+
+  console.log('Iniciando coleta...');
+
+  let semNovos = 0;
+  let ultimoTotal = 0;
+  let semScroll = 0;
+  let ultimoScroll = -1;
+
+  for (let ciclo = 1; ciclo <= 250; ciclo++) {
+    coletar();
+
+    const antes = container.scrollTop;
+    container.scrollTop += Math.max(1200, container.clientHeight);
+    await sleep(800);
+    coletar();
+
+    const depois = container.scrollTop;
+
+    console.log(`Ciclo ${ciclo} | números: ${numeros.size} | vistos: ${vistos.size} | scrollTop: ${depois}`);
+
+    if (numeros.size === ultimoTotal) {
+      semNovos++;
+    } else {
+      semNovos = 0;
+      ultimoTotal = numeros.size;
+    }
+
+    if (depois === antes || depois === ultimoScroll) {
+      semScroll++;
+    } else {
+      semScroll = 0;
+    }
+
+    ultimoScroll = depois;
+
+    if (semScroll >= 8) {
+      console.log('Fim visual detectado. Fazendo varredura extra...');
+      for (let i = 0; i < 20; i++) {
+        container.scrollTop = Math.max(0, container.scrollTop - 1500);
+        await sleep(500);
+        coletar();
+
+        container.scrollTop = container.scrollHeight;
+        await sleep(1000);
+        coletar();
+
+        console.log(`Varredura ${i + 1}/20 | números: ${numeros.size} | vistos: ${vistos.size}`);
+      }
+      break;
+    }
+
+    if (semNovos >= 30) {
+      console.log('Sem novos números por muito tempo. Encerrando.');
+      break;
+    }
+  }
+
+  const lista = [...numeros].join('\n');
+
+  console.log('=== FIM ===');
+  console.log('Total de números únicos:', numeros.size);
+  console.log('Total de itens visuais vistos:', vistos.size);
+  console.log(lista);
+
+  copy(lista);
+})();
